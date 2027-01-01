@@ -29,9 +29,9 @@ Boxes are ticked when the change is implemented and checked.
   send it cross-site without permission) and reject unknown `Host` names (DNS rebinding).
 - [x] **S2. `gruvboard.home` has no login.** Service controls work only when opened directly on
   this machine. Requests through the proxy are read-only, and the UI hides the buttons.
-- [ ] **S3. Caddy admin API (outside this repo, manual).** `/etc/caddy/Caddyfile` has
-  `admin :2019`, which listens on every interface without a login. Change to
-  `admin localhost:2019`.
+- [x] **S3. Caddy admin API (outside this repo).** `/etc/caddy/Caddyfile` had `admin :2019`,
+  which listened on every interface without a login. Changed to `admin localhost:2019` on
+  2027-01-01. Caddy Manager still connects, because it uses host networking.
 
 ## 3. Performance and cleanup
 
@@ -77,12 +77,14 @@ Done on this machine, with the installer run into a throwaway home directory:
   single window, showed the connection banner when the server died, and recovered.
 - Main script went from 1,226 kB to 246 kB.
 
-Not tested yet, because these need the real installation:
+Confirmed on the real installation (2027-01-01): the user service is running and enabled, all 20
+apps are healthy, the window opens, and `gruvboard.home` works through Caddy and is read-only.
+
+Not tested yet:
 
 - A4: the COSMIC password prompt for start/stop/restart. The code is in place.
 - B1 with a real unit changing state (covered by unit tests only).
-- Dock icon, pinning, start at boot and `gruvboard.home` through Caddy.
-- The WebKit process sandbox, which was off in the scripted window test.
+- Dock icon, pinning and an actual start at boot.
 
 Found while testing: `dbus-next` is unmaintained and does not import on Python 3.15. The app is
 pinned to Python 3.14; moving to `dbus-fast` would lift that limit.
