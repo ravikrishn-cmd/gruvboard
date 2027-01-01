@@ -13,8 +13,9 @@ import { widgetRegistry } from "@/widgets/registry";
 import type { AppStatus, AppConfig } from "@/types/app";
 
 interface AppDrawerProps {
-  app: AppStatus | null;
-  appConfig: AppConfig | null;
+  app: AppStatus;
+  appConfig: AppConfig;
+  controlsEnabled: boolean;
   onClose: () => void;
 }
 
@@ -31,8 +32,8 @@ function Uptime({ since }: { since: number }) {
   );
 }
 
-export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
-  const { history } = useAppHistory(app?.app_id ?? null);
+export default function AppDrawer({ app, appConfig, controlsEnabled, onClose }: AppDrawerProps) {
+  const history = useAppHistory(app.app_id, app.health.checked_at);
 
   // Close on Escape key
   useEffect(() => {
@@ -43,17 +44,10 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  if (!app || !appConfig) return null;
-
   const activeState = app.systemd?.active_state ?? "unknown";
   const subState = app.systemd?.sub_state ?? "unknown";
   const memoryBytes = app.systemd?.memory_bytes;
   const activeEnterTs = app.systemd?.active_enter_timestamp;
-
-  async function handleServiceAction(action: "start" | "stop" | "restart") {
-    const method = action === "start" ? "startService" : action === "stop" ? "stopService" : "restartService";
-    await api[method](appConfig!.systemd_unit);
-  }
 
   // Look up custom widget
   const Widget = widgetRegistry[app.widget];
@@ -71,7 +65,7 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-grv-bg2">
           <h2 className="text-lg font-semibold text-grv-fg">{app.name}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose} className="text-grv-fg2 hover:text-grv-fg">
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="text-grv-fg2 hover:text-grv-fg">
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -123,19 +117,28 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
 
             {/* Controls */}
             <div className="flex items-center gap-2">
-              {appConfig.systemd_unit && (
-                <ServiceControls onAction={handleServiceAction} activeState={activeState} />
+              {appConfig.systemd_unit && controlsEnabled && (
+                <ServiceControls
+                  onAction={(action) => api.controlService(appConfig.systemd_unit, action)}
+                  activeState={activeState}
+                />
               )}
               <Button
                 variant="ghost"
                 size="sm"
                 className="ml-auto text-grv-blue hover:bg-grv-blue-dim/20"
-                onClick={() => window.open(app.url, "_blank")}
+                onClick={() => window.open(app.url, "_blank", "noopener")}
               >
                 <ExternalLink className="h-4 w-4 mr-1" />
                 Open Web UI
               </Button>
             </div>
+
+            {appConfig.systemd_unit && !controlsEnabled && (
+              <p className="text-xs text-grv-fg3">
+                Service controls only work in GruvBoard on the host machine.
+              </p>
+            )}
 
             {history.some((record) => record.response_time_ms != null) && (
               <div>
@@ -152,7 +155,6 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
                 app={appConfig}
                 status={app}
                 history={history}
-                onServiceAction={handleServiceAction}
               />
             )}
           </div>

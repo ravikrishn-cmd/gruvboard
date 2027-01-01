@@ -28,3 +28,8 @@ backend/static/
 # Environment
 .env
 .env.local
+
+# Local tooling
+.memsearch/
+.superpowers/
+pytest-of-*/

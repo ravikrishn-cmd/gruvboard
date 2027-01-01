@@ -87,6 +87,7 @@ class DashboardConfigResponse(BaseModel):
     title: str
     apps: list[AppConfigResponse]
     categories: list[str]
+    controls_enabled: bool
 
 
 # --- Service actions ---
@@ -100,29 +101,7 @@ class ServiceActionResponse(BaseModel):
 
 # --- SSE Events ---
 
-class SSEHealthUpdate(BaseModel):
-    app_id: str
-    status: str
-    response_time_ms: int | None = None
-    previous_status: str | None = None
-    error_message: str | None = None
-
-
-class SSEMetricsUpdate(BaseModel):
-    cpu_percent: float
-    memory_percent: float
-    disk_percent: float
-    net_sent_bytes: int
-    net_recv_bytes: int
-
-
 class SSEServiceStateChange(BaseModel):
     unit: str
     active_state: str
     sub_state: str
-
-
-class SSEAlert(BaseModel):
-    level: str  # "warning", "critical"
-    message: str
-    app_id: str | None = None

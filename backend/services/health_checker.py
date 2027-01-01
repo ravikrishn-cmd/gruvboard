@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 DEGRADED_THRESHOLD_MS = 2000
 UNHEALTHY_THRESHOLD_MS = 5000
+MAX_CONCURRENT_CHECKS = 8
 
 
 async def get_container_states() -> dict[str, str] | None:
@@ -109,6 +110,23 @@ async def check_app_health(
         return HealthStatus(
             app_id=app.id,
             status="unhealthy",
-            error_message=str(e),
+            error_message=str(e) or type(e).__name__,  # httpx timeouts have no text
             checked_at=now,
         )
+
+
+async def check_all_apps(
+    apps: list[AppConfig],
+    client: httpx.AsyncClient,
+    insecure_client: httpx.AsyncClient | None = None,
+) -> list[HealthStatus]:
+    """Check every app once, so that one slow app does not delay the others."""
+    monitor_docker = any(app.docker_containers for app in apps)
+    states = await get_container_states() if monitor_docker else None
+    limit = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
+
+    async def check(app: AppConfig) -> HealthStatus:
+        async with limit:
+            return await check_app_health(app, client, insecure_client, states)
+
+    return await asyncio.gather(*(check(app) for app in apps))

@@ -4,6 +4,7 @@ host = "127.0.0.1"
 port = 9500
 poll_interval_seconds = 30
 metrics_history_days = 30
+allowed_hosts = ["gruvboard.home"]
 
 [[apps]]
 id = "ollama"

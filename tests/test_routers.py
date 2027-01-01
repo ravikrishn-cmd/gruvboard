@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -93,3 +94,24 @@ def test_get_system_metrics(client: TestClient):
 def test_service_action_forbidden_unit(client: TestClient):
     resp = client.post("/api/services/not-allowed.service/restart")
     assert resp.status_code == 403
+
+
+def test_failed_service_action_reports_reason(client: TestClient):
+    resp = client.post("/api/services/test-app.service/restart")
+    assert resp.json()["success"] is False
+    assert resp.json()["message"] == "Not connected to systemd"
+
+
+def test_unknown_service_action_is_rejected(client: TestClient):
+    assert client.post("/api/services/test-app.service/mask").status_code == 422
+
+
+async def test_history_times_are_marked_utc(client: TestClient, test_db: Database):
+    await test_db.insert_health_check("test-app", "healthy", 5, 200)
+    record = client.get("/api/apps/test-app/history").json()[0]
+    assert datetime.fromisoformat(record["checked_at"]).utcoffset() == timedelta(0)
+
+
+@pytest.mark.parametrize("limit", [-1, 0, 1001])
+def test_history_limit_is_bounded(client: TestClient, limit: int):
+    assert client.get(f"/api/apps/test-app/history?limit={limit}").status_code == 422

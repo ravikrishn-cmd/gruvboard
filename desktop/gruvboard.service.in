@@ -1,0 +1,11 @@
+[Unit]
+Description=GruvBoard - Homelab Dashboard
+
+[Service]
+ExecStart="@BIN_DIR@/gruvboard-server"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

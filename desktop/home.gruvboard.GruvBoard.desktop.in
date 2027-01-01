@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GruvBoard
+GenericName=Homelab Dashboard
+Comment=Health and controls for homelab services
+Exec="@BIN_DIR@/gruvboard"
+Icon=home.gruvboard.GruvBoard
+Terminal=false
+Categories=System;Monitor;
+Keywords=homelab;dashboard;monitor;services;
+StartupNotify=true
+StartupWMClass=home.gruvboard.GruvBoard

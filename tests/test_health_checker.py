@@ -1,3 +1,4 @@
+import asyncio
 import subprocess
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -5,6 +6,7 @@ import pytest
 
 from backend.config import AppConfig
 from backend.services.health_checker import (
+    check_all_apps,
     check_app_health,
     determine_health_status,
     get_container_states,
@@ -128,3 +130,16 @@ async def test_docker_timeout_is_distinct_from_no_containers():
     with patch("backend.services.health_checker.subprocess.run") as run:
         run.side_effect = subprocess.TimeoutExpired("docker", 5)
         assert await get_container_states() is None
+
+
+async def test_slow_app_does_not_block_others():
+    """All requests must be in flight together, or the barrier never opens."""
+    barrier = asyncio.Barrier(3)
+
+    async def request(**_kwargs):
+        await asyncio.wait_for(barrier.wait(), timeout=2)
+        return MagicMock(status_code=200)
+
+    apps = [AppConfig(id=str(i), name="x", url="http://x") for i in range(3)]
+    results = await check_all_apps(apps, MagicMock(request=request))
+    assert [(r.app_id, r.status) for r in results] == [(str(i), "healthy") for i in range(3)]

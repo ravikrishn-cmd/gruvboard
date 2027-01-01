@@ -1,10 +1,9 @@
 import { ExternalLink } from "lucide-react";
-import * as LucideIcons from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/components/common/AppIcon";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { formatMs } from "@/lib/utils";
-import { cn } from "@/lib/utils";
+import { cn, formatMs } from "@/lib/utils";
 import type { AppStatus } from "@/types/app";
 
 interface AppCardProps {
@@ -19,18 +18,7 @@ const borderColors = {
   unknown: "border-l-grv-fg3",
 };
 
-const icons = LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>;
-
-function iconKey(iconName: string) {
-  // Convert kebab-case to PascalCase
-  return iconName
-    .split("-")
-    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-    .join("");
-}
-
 export function AppCard({ app, onClick }: AppCardProps) {
-  const Icon = icons[iconKey(app.icon)] ?? LucideIcons.Box;
   const systemdState = app.systemd?.active_state;
 
   return (
@@ -52,7 +40,7 @@ export function AppCard({ app, onClick }: AppCardProps) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="shrink-0 w-9 h-9 rounded-md bg-grv-bg2 flex items-center justify-center">
-            <Icon className="h-5 w-5 text-grv-blue" />
+            <AppIcon name={app.icon} className="h-5 w-5 text-grv-blue" />
           </div>
           <div className="min-w-0">
             <h3 className="text-sm font-medium text-grv-fg truncate">{app.name}</h3>
@@ -65,9 +53,10 @@ export function AppCard({ app, onClick }: AppCardProps) {
           className="shrink-0 h-8 w-8 text-grv-fg2 hover:text-grv-blue hover:bg-grv-bg3"
           onClick={(e) => {
             e.stopPropagation();
-            window.open(app.url, "_blank");
+            window.open(app.url, "_blank", "noopener");
           }}
-          title="Open in new tab"
+          title={`Open ${app.name}`}
+          aria-label={`Open ${app.name}`}
         >
           <ExternalLink className="h-4 w-4" />
         </Button>

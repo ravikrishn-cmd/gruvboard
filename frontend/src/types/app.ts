@@ -13,6 +13,7 @@ export interface DashboardConfig {
   title: string;
   apps: AppConfig[];
   categories: string[];
+  controls_enabled: boolean; // false when opened through the reverse proxy
 }
 
 export interface HealthStatus {
@@ -62,3 +63,5 @@ export interface ServiceActionResponse {
   success: boolean;
   message: string;
 }
+
+export type ServiceAction = "start" | "stop" | "restart";

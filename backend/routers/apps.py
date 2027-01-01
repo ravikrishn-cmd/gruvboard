@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import httpx
-from fastapi import APIRouter, HTTPException
+import asyncio
+from typing import Annotated
 
-from backend.config import GruvBoardConfig
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from backend.config import AppConfig, GruvBoardConfig
 from backend.db import Database
 from backend.models.schemas import (
     AppConfigResponse,
@@ -12,6 +15,7 @@ from backend.models.schemas import (
     HealthRecord,
     HealthStatus,
 )
+from backend.security import controls_allowed
 from backend.services.systemd_monitor import SystemdMonitor
 
 
@@ -25,7 +29,7 @@ def create_apps_router(
     router = APIRouter(prefix="/api", tags=["apps"])
 
     @router.get("/config", response_model=DashboardConfigResponse)
-    async def get_config():
+    async def get_config(request: Request):
         categories = sorted(set(app.category for app in config.apps))
         return DashboardConfigResponse(
             title=config.dashboard.title,
@@ -43,51 +47,10 @@ def create_apps_router(
                 for app in config.apps
             ],
             categories=categories,
+            controls_enabled=controls_allowed(request.headers),
         )
 
-    @router.get("/apps", response_model=list[AppStatus])
-    async def get_all_apps():
-        results = []
-        for app in config.apps:
-            health = health_cache.get(
-                app.id,
-                HealthStatus(app_id=app.id, status="unknown"),
-            )
-            systemd_status = (
-                await systemd.get_unit_status(app.systemd_unit)
-                if app.systemd_unit
-                else None
-            )
-            results.append(
-                AppStatus(
-                    app_id=app.id,
-                    name=app.name,
-                    icon=app.icon,
-                    url=app.url,
-                    category=app.category,
-                    tags=app.tags,
-                    widget=app.widget,
-                    docker_containers=app.docker_containers,
-                    health=health,
-                    systemd=systemd_status,
-                )
-            )
-        return results
-
-    @router.get("/apps/{app_id}", response_model=AppStatus)
-    async def get_app(app_id: str):
-        app = config.get_app(app_id)
-        if not app:
-            raise HTTPException(status_code=404, detail=f"App '{app_id}' not found")
-        health = health_cache.get(
-            app_id,
-            HealthStatus(app_id=app_id, status="unknown"),
-        )
-        systemd_status = (
-            await systemd.get_unit_status(app.systemd_unit)
-            if app.systemd_unit
-            else None
-        )
+    async def build_status(app: AppConfig) -> AppStatus:
         return AppStatus(
             app_id=app.id,
             name=app.name,
@@ -97,12 +60,25 @@ def create_apps_router(
             tags=app.tags,
             widget=app.widget,
             docker_containers=app.docker_containers,
-            health=health,
-            systemd=systemd_status,
+            health=health_cache.get(app.id, HealthStatus(app_id=app.id, status="unknown")),
+            systemd=await systemd.get_unit_status(app.systemd_unit) if app.systemd_unit else None,
         )
 
+    @router.get("/apps", response_model=list[AppStatus])
+    async def get_all_apps():
+        return await asyncio.gather(*(build_status(app) for app in config.apps))
+
+    @router.get("/apps/{app_id}", response_model=AppStatus)
+    async def get_app(app_id: str):
+        app = config.get_app(app_id)
+        if not app:
+            raise HTTPException(status_code=404, detail=f"App '{app_id}' not found")
+        return await build_status(app)
+
     @router.get("/apps/{app_id}/history", response_model=list[HealthRecord])
-    async def get_app_history(app_id: str, limit: int = 100):
+    async def get_app_history(
+        app_id: str, limit: Annotated[int, Query(ge=1, le=1000)] = 100
+    ):
         app = config.get_app(app_id)
         if not app:
             raise HTTPException(status_code=404, detail=f"App '{app_id}' not found")
@@ -114,7 +90,8 @@ def create_apps_router(
                 response_time_ms=row["response_time_ms"],
                 status_code=row["status_code"],
                 error_message=row.get("error_message"),
-                checked_at=row["checked_at"],
+                # SQLite stores UTC without a zone; say so, or browsers assume local time.
+                checked_at=row["checked_at"].replace(" ", "T") + "Z",
             )
             for row in rows
         ]
