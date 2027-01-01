@@ -13,6 +13,7 @@ export interface DashboardConfig {
   title: string;
   apps: AppConfig[];
   categories: string[];
+  controls_enabled: boolean; // false when opened through the reverse proxy
 }
 
 export interface HealthStatus {
@@ -36,6 +37,7 @@ export interface SystemdUnitStatus {
 
 export interface AppStatus {
   app_id: string;
+  docker_containers: string[];
   name: string;
   icon: string;
   url: string;
@@ -61,3 +63,5 @@ export interface ServiceActionResponse {
   success: boolean;
   message: string;
 }
+
+export type ServiceAction = "start" | "stop" | "restart";

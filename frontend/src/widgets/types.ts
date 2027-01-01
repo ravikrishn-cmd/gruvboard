@@ -4,5 +4,4 @@ export interface WidgetProps {
   app: AppConfig;
   status: AppStatus;
   history: HealthRecord[];
-  onServiceAction: (action: "start" | "stop" | "restart") => Promise<void>;
 }

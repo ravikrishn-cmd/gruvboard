@@ -1,17 +1,5 @@
-export interface SSEHealthUpdate {
-  app_id: string;
-  status: string;
-  response_time_ms: number | null;
-  previous_status: string | null;
-}
-
-export interface SSEMetricsUpdate {
-  cpu_percent: number;
-  memory_percent: number;
-  disk_percent: number;
-  net_sent_bytes: number;
-  net_recv_bytes: number;
-}
+import type { HealthStatus } from "./app";
+import type { SystemMetrics } from "./system";
 
 export interface SSEServiceStateChange {
   unit: string;
@@ -19,14 +7,8 @@ export interface SSEServiceStateChange {
   sub_state: string;
 }
 
-export interface SSEAlert {
-  level: "warning" | "critical";
-  message: string;
-  app_id: string | null;
+export interface SSEEvents {
+  health_update: HealthStatus;
+  metrics_update: SystemMetrics;
+  service_state_change: SSEServiceStateChange;
 }
-
-export type SSEEventType =
-  | "health_update"
-  | "metrics_update"
-  | "service_state_change"
-  | "alert";

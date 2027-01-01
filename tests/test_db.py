@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from backend.db import Database
+from backend.models.schemas import HealthStatus
 
 
 @pytest.fixture
@@ -82,3 +83,14 @@ async def test_cleanup_old_records(db: Database):
     assert deleted > 0
     rows = await db.fetch_all("SELECT * FROM health_checks")
     assert len(rows) == 0
+
+
+async def test_insert_health_results(db: Database):
+    await db.insert_health_results(
+        [HealthStatus(app_id="a", status="healthy"), HealthStatus(app_id="b", status="unhealthy")]
+    )
+    rows = await db.fetch_all("SELECT app_id, status FROM health_checks ORDER BY id")
+    assert rows == [
+        {"app_id": "a", "status": "healthy"},
+        {"app_id": "b", "status": "unhealthy"},
+    ]

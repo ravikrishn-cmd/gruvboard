@@ -66,6 +66,7 @@ export function HealthChart({ history }: HealthChartProps) {
             stroke="var(--blue)"
             strokeWidth={2}
             dot={false}
+            isAnimationActive={false}
             name="Response Time"
           />
         </LineChart>

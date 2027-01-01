@@ -4,6 +4,8 @@ from pathlib import Path
 
 import aiosqlite
 
+from backend.models.schemas import HealthStatus
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS health_checks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -15,7 +17,8 @@ CREATE TABLE IF NOT EXISTS health_checks (
     checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_health_checks_app_id ON health_checks(app_id);
+DROP INDEX IF EXISTS idx_health_checks_app_id;
+CREATE INDEX IF NOT EXISTS idx_health_checks_app_time ON health_checks(app_id, checked_at);
 CREATE INDEX IF NOT EXISTS idx_health_checks_checked_at ON health_checks(checked_at);
 
 CREATE TABLE IF NOT EXISTS system_metrics (
@@ -41,6 +44,8 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = await aiosqlite.connect(self.db_path)
         self._conn.row_factory = aiosqlite.Row
+        await self._conn.execute("PRAGMA journal_mode=WAL")
+        await self._conn.execute("PRAGMA synchronous=NORMAL")
         await self._conn.executescript(SCHEMA_SQL)
         await self._conn.commit()
 
@@ -72,6 +77,19 @@ class Database:
             " (app_id, status, response_time_ms, status_code, error_message)"
             " VALUES (?, ?, ?, ?, ?)",
             (app_id, status, response_time_ms, status_code, error_message),
+        )
+        await self.conn.commit()
+
+    async def insert_health_results(self, results: list[HealthStatus]) -> None:
+        """Store one polling round in a single transaction."""
+        await self.conn.executemany(
+            "INSERT INTO health_checks"
+            " (app_id, status, response_time_ms, status_code, error_message)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [
+                (r.app_id, r.status, r.response_time_ms, r.status_code, r.error_message)
+                for r in results
+            ],
         )
         await self.conn.commit()
 
@@ -112,7 +130,8 @@ class Database:
         total = 0
         for table, col in [("health_checks", "checked_at"), ("system_metrics", "recorded_at")]:
             cursor = await self.conn.execute(
-                f"DELETE FROM {table} WHERE {col} <= datetime('now', '-{retention_days} days')"
+                f"DELETE FROM {table} WHERE {col} <= datetime('now', ?)",
+                (f"-{retention_days} days",),
             )
             total += cursor.rowcount
         await self.conn.commit()

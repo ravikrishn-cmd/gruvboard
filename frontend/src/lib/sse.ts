@@ -1,47 +1,62 @@
-import { useEffect, useRef, useCallback } from "react";
-import type { SSEEventType } from "@/types/events";
+import { useEffect, useRef, useState } from "react";
+import type { SSEEvents } from "@/types/events";
 
-type SSEHandler = (data: unknown) => void;
+const RECONNECT_MS = 3000;
 
-export function useEventStream(handlers: Partial<Record<SSEEventType, SSEHandler>>) {
+type Handlers = {
+  [K in keyof SSEEvents]: (data: SSEEvents[K]) => void;
+} & {
+  /** Called on every (re)connect. Events sent while disconnected are lost, so refetch here. */
+  onConnect: () => void;
+};
+
+export type ConnectionState = "connecting" | "connected" | "disconnected";
+
+export function useEventStream(handlers: Handlers): ConnectionState {
+  const [state, setState] = useState<ConnectionState>("connecting");
   const handlersRef = useRef(handlers);
-  handlersRef.current = handlers;
 
-  const connect = useCallback(() => {
-    const eventSource = new EventSource("/api/events");
+  useEffect(() => {
+    handlersRef.current = handlers;
+  });
 
-    const eventTypes: SSEEventType[] = [
-      "health_update",
-      "metrics_update",
-      "service_state_change",
-      "alert",
-    ];
+  useEffect(() => {
+    let source: EventSource;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    for (const eventType of eventTypes) {
-      eventSource.addEventListener(eventType, (event: MessageEvent) => {
-        const handler = handlersRef.current[eventType];
-        if (handler) {
-          try {
-            const data = JSON.parse(event.data);
-            handler(data);
-          } catch {
-            // ignore parse errors
-          }
+    function listen<K extends keyof SSEEvents>(type: K) {
+      source.addEventListener(type, (event: MessageEvent<string>) => {
+        try {
+          const handler = handlersRef.current[type] as (data: SSEEvents[K]) => void;
+          handler(JSON.parse(event.data));
+        } catch (error) {
+          console.error(`Bad ${type} event`, error);
         }
       });
     }
 
-    eventSource.onerror = () => {
-      eventSource.close();
-      // Reconnect after 3 seconds
-      setTimeout(connect, 3000);
-    };
+    function connect() {
+      source = new EventSource("/api/events");
+      source.onopen = () => {
+        setState("connected");
+        handlersRef.current.onConnect();
+      };
+      source.onerror = () => {
+        source.close();
+        setState("disconnected");
+        timer = setTimeout(connect, RECONNECT_MS);
+      };
+      listen("health_update");
+      listen("metrics_update");
+      listen("service_state_change");
+    }
 
-    return eventSource;
+    connect();
+    return () => {
+      clearTimeout(timer);
+      source.close();
+    };
   }, []);
 
-  useEffect(() => {
-    const es = connect();
-    return () => es.close();
-  }, [connect]);
+  return state;
 }

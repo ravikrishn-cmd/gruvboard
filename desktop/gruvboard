@@ -1,0 +1,280 @@
+#!/usr/bin/python3
+"""GruvBoard desktop window.
+
+Shows the dashboard served by the gruvboard user service. Runs on the system Python because
+GTK and WebKitGTK come from system packages, not from the server's virtual environment.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import tomllib
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import gi
+
+try:
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk, WebKit
+except (ValueError, ImportError) as exc:
+    sys.exit(f"GruvBoard needs GTK 4, libadwaita and WebKitGTK 6: {exc}\n"
+             "Install them with: sudo pacman -S gtk4 libadwaita webkitgtk-6.0")
+
+APP_ID = "home.gruvboard.GruvBoard"
+SERVICE = "gruvboard.service"
+POLL_MS = 500
+STARTUP_TIMEOUT_MS = 20_000
+CSS = """
+window, .gruvboard-page { background: #282828; color: #ebdbb2; }
+headerbar { background: #1d2021; color: #ebdbb2; box-shadow: none; }
+"""
+
+
+def xdg_dir(variable: str, default: str) -> Path:
+    value = os.environ.get(variable, "")
+    base = Path(value) if os.path.isabs(value) else Path.home() / default
+    return base / "gruvboard"
+
+
+def server_url() -> str:
+    if override := os.environ.get("GRUVBOARD_URL"):
+        return override.rstrip("/")
+    port = 9500
+    try:
+        with open(xdg_dir("XDG_CONFIG_HOME", ".config") / "config.toml", "rb") as f:
+            port = int(tomllib.load(f).get("dashboard", {}).get("port", port))
+    except (OSError, ValueError) as exc:
+        print(f"Using port {port}: {exc}", file=sys.stderr)
+    return f"http://127.0.0.1:{port}"
+
+
+class WindowState:
+    """Remembers the window size between runs."""
+
+    path = xdg_dir("XDG_STATE_HOME", ".local/state") / "window.json"
+
+    @classmethod
+    def load(cls) -> tuple[int, int, bool]:
+        try:
+            data = json.loads(cls.path.read_text())
+            return max(400, int(data["width"])), max(300, int(data["height"])), bool(
+                data["maximized"]
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            return 1280, 860, False
+
+    @classmethod
+    def save(cls, window: Gtk.Window) -> None:
+        width, height = window.get_default_size()
+        try:
+            cls.path.parent.mkdir(parents=True, exist_ok=True)
+            cls.path.write_text(
+                json.dumps(
+                    {"width": width, "height": height, "maximized": window.is_maximized()}
+                )
+            )
+        except OSError as exc:
+            print(f"Could not save window size: {exc}", file=sys.stderr)
+
+
+class GruvBoardWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application):
+        super().__init__(application=app, title="GruvBoard")
+        self.url = server_url()
+        self._waited_ms = 0
+        self._waiting = False
+
+        width, height, maximized = WindowState.load()
+        self.set_default_size(width, height)
+        if maximized:
+            self.maximize()
+        self.connect("close-request", self._on_close)
+
+        self.status = Adw.StatusPage(css_classes=["gruvboard-page"])
+        self.web = self._create_web_view()
+        self.stack = Gtk.Stack()
+        self.stack.add_named(self.status, "status")
+        self.stack.add_named(self.web, "web")
+
+        reload_button = Gtk.Button(
+            icon_name="view-refresh-symbolic", tooltip_text="Reload (Ctrl+R)"
+        )
+        reload_button.connect("clicked", lambda _b: self.reload())
+        header = Adw.HeaderBar()
+        header.pack_start(reload_button)
+        view = Adw.ToolbarView(content=self.stack)
+        view.add_top_bar(header)
+        self.set_content(view)
+
+        self.wait_for_server()
+
+    def _create_web_view(self) -> WebKit.WebView:
+        web = WebKit.WebView(
+            network_session=WebKit.NetworkSession.new_ephemeral(), hexpand=True, vexpand=True
+        )
+        background = Gdk.RGBA()
+        background.parse("#282828")
+        web.set_background_color(background)
+        web.connect("decide-policy", self._on_decide_policy)
+        web.connect("create", self._on_create)
+        web.connect("load-failed", self._on_load_failed)
+        web.connect("web-process-terminated", lambda _w, _reason: self.wait_for_server())
+        return web
+
+    # --- Waiting for the server ---
+
+    def reload(self) -> None:
+        self.wait_for_server()
+
+    def wait_for_server(self) -> None:
+        """Load the dashboard as soon as the server answers, starting the service if needed."""
+        if self._waiting:
+            return
+        self._waiting = True
+        self._waited_ms = 0
+        self._probe()
+
+    def _probe(self) -> bool:
+        def work() -> None:
+            try:
+                with urllib.request.urlopen(f"{self.url}/api/config", timeout=3) as response:
+                    ready = "apps" in json.load(response)
+            except (OSError, ValueError):
+                ready = False
+            GLib.idle_add(self._on_probe_result, ready)
+
+        threading.Thread(target=work, daemon=True).start()
+        return GLib.SOURCE_REMOVE
+
+    def _on_probe_result(self, ready: bool) -> bool:
+        if ready:
+            self._waiting = False
+            self.web.load_uri(f"{self.url}/")
+            self.stack.set_visible_child_name("web")
+        elif self._waited_ms >= STARTUP_TIMEOUT_MS:
+            self._waiting = False
+            self._show_error()
+        else:
+            if self._waited_ms == 0:
+                self._show_starting()
+                self._start_service()
+            self._waited_ms += POLL_MS
+            GLib.timeout_add(POLL_MS, self._probe)
+        return GLib.SOURCE_REMOVE
+
+    def _start_service(self) -> None:
+        try:
+            Gio.Subprocess.new(
+                ["systemctl", "--user", "start", "--no-block", SERVICE], Gio.SubprocessFlags.NONE
+            )
+        except GLib.Error as exc:
+            print(f"Could not start {SERVICE}: {exc.message}", file=sys.stderr)
+
+    def _show_starting(self) -> None:
+        self.status.set_icon_name(None)
+        self.status.set_title("Starting GruvBoard")
+        self.status.set_description("Waiting for the dashboard service.")
+        self.status.set_child(Gtk.Spinner(spinning=True, width_request=32, height_request=32))
+        self.stack.set_visible_child_name("status")
+
+    def _show_error(self) -> None:
+        self.status.set_icon_name("dialog-warning-symbolic")
+        self.status.set_title("GruvBoard is not responding")
+        self.status.set_description(
+            f"No answer from {self.url}. To see why, run:\n"
+            f"journalctl --user -u {SERVICE} -n 50"
+        )
+        retry = Gtk.Button(label="Try Again", halign=Gtk.Align.CENTER, css_classes=["pill"])
+        retry.connect("clicked", lambda _b: self.wait_for_server())
+        self.status.set_child(retry)
+        self.stack.set_visible_child_name("status")
+
+    # --- Web view signals ---
+
+    def _is_dashboard(self, uri: str) -> bool:
+        return urlsplit(uri)[:2] == urlsplit(self.url)[:2]
+
+    def _on_decide_policy(self, _web, decision, decision_type) -> bool:
+        """Keep the dashboard in this window and send every other link to the browser."""
+        types = WebKit.PolicyDecisionType
+        if decision_type not in (types.NAVIGATION_ACTION, types.NEW_WINDOW_ACTION):
+            return False
+        uri = decision.get_navigation_action().get_request().get_uri()
+        if decision_type == types.NAVIGATION_ACTION and (
+            self._is_dashboard(uri) or uri.startswith("about:")
+        ):
+            return False
+        decision.ignore()
+        self._open_in_browser(uri)
+        return True
+
+    def _on_create(self, _web, action) -> None:
+        """Handle window.open(), which asks for a new view instead of a policy decision."""
+        self._open_in_browser(action.get_request().get_uri())
+
+    def _open_in_browser(self, uri: str) -> None:
+        if urlsplit(uri).scheme in ("http", "https"):
+            Gtk.UriLauncher(uri=uri).launch(self, None, self._on_link_opened)
+
+    def _on_link_opened(self, launcher, result) -> None:
+        try:
+            launcher.launch_finish(result)
+        except GLib.Error as exc:
+            print(f"Could not open {launcher.get_uri()}: {exc.message}", file=sys.stderr)
+
+    def _on_load_failed(self, _web, _event, _uri, error) -> bool:
+        # Cancelled loads and links sent to the browser also end up here; the server is fine.
+        if error.domain == "WebKitPolicyError" or error.matches(
+            WebKit.NetworkError.quark(), WebKit.NetworkError.CANCELLED
+        ):
+            return False
+        self.wait_for_server()
+        return True
+
+    def _on_close(self, _window) -> bool:
+        WindowState.save(self)
+        return False
+
+
+class GruvBoardApp(Adw.Application):
+    def __init__(self):
+        # A fixed application ID gives single-instance behaviour and lets the dock match the
+        # window to home.gruvboard.GruvBoard.desktop.
+        super().__init__(application_id=APP_ID)
+
+    def do_startup(self) -> None:
+        Adw.Application.do_startup(self)
+        self.get_style_manager().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        self._add_action("reload", "<Control>r", lambda: self.get_active_window().reload())
+        self._add_action("quit", "<Control>q", self._close_window)
+
+    def _add_action(self, name: str, shortcut: str, callback) -> None:
+        action = Gio.SimpleAction.new(name, None)
+        action.connect("activate", lambda _a, _p: callback())
+        self.add_action(action)
+        self.set_accels_for_action(f"app.{name}", [shortcut])
+
+    def _close_window(self) -> None:
+        # Close rather than quit, so the window size is saved.
+        for window in self.get_windows():
+            window.close()
+
+    def do_activate(self) -> None:
+        window = self.get_active_window() or GruvBoardWindow(self)
+        window.present()
+
+
+if __name__ == "__main__":
+    sys.exit(GruvBoardApp().run(sys.argv))

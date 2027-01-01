@@ -12,6 +12,8 @@ class DashboardConfig(BaseModel):
     port: int = 9500
     poll_interval_seconds: int = 30
     metrics_history_days: int = 30
+    # Extra Host names to accept, e.g. a reverse proxy domain. These are read-only.
+    allowed_hosts: list[str] = Field(default_factory=list)
 
 
 class AppConfig(BaseModel):
@@ -25,6 +27,7 @@ class AppConfig(BaseModel):
     expected_status: int = 200
     verify_ssl: bool = True
     systemd_unit: str = ""  # empty = not a systemd service (e.g. Docker)
+    docker_containers: list[str] = Field(default_factory=list)
     widget: str = "generic"
     tags: list[str] = Field(default_factory=list)
     category: str = "Uncategorized"

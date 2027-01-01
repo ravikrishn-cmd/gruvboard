@@ -2,10 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 from typing import Any
-
-logger = logging.getLogger(__name__)
 
 
 class EventBus:
@@ -22,7 +19,7 @@ class EventBus:
     def unsubscribe(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
         self._subscribers = [q for q in self._subscribers if q is not queue]
 
-    async def publish(self, event_type: str, data: Any) -> None:
+    def publish(self, event_type: str, data: Any) -> None:
         if hasattr(data, "model_dump"):
             payload = data.model_dump()
         elif isinstance(data, dict):
@@ -31,15 +28,11 @@ class EventBus:
             payload = {"value": data}
 
         message = {"event": event_type, "data": json.dumps(payload)}
-        dead_queues = []
         for queue in self._subscribers:
-            try:
-                queue.put_nowait(message)
-            except asyncio.QueueFull:
-                dead_queues.append(queue)
-                logger.warning("Dropping slow SSE subscriber")
-        for q in dead_queues:
-            self.unsubscribe(q)
+            if queue.full():
+                # Every event carries current state, so a slow client only needs the newest.
+                queue.get_nowait()
+            queue.put_nowait(message)
 
     @property
     def subscriber_count(self) -> int:

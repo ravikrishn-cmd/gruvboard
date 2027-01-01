@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from typing import Callable, Literal
+
+from dbus_next import BusType, MessageFlag, Variant
+from dbus_next.aio import MessageBus
+from dbus_next.aio.proxy_object import ProxyObject
 
 from backend.models.schemas import SystemdUnitStatus
 
@@ -9,13 +13,18 @@ logger = logging.getLogger(__name__)
 
 # Type alias for state change callback
 StateChangeCallback = Callable[[str, str, str], None]
+UnitAction = Literal["start", "stop", "restart"]
+
+
+class ServiceActionError(Exception):
+    """systemd or polkit refused an action. The message is shown to the user."""
 
 
 class SystemdMonitor:
     def __init__(self):
         self._bus = None
         self._manager = None
-        self._unit_paths: dict[str, str] = {}
+        self._unit_proxies: dict[str, ProxyObject] = {}
         self._callbacks: list[StateChangeCallback] = []
         self._available = False
 
@@ -25,9 +34,6 @@ class SystemdMonitor:
 
     async def connect(self) -> None:
         try:
-            from dbus_next import BusType
-            from dbus_next.aio import MessageBus
-
             self._bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
             introspection = await self._bus.introspect(
                 "org.freedesktop.systemd1", "/org/freedesktop/systemd1"
@@ -54,18 +60,20 @@ class SystemdMonitor:
     def on_state_change(self, callback: StateChangeCallback) -> None:
         self._callbacks.append(callback)
 
-    async def get_unit_path(self, unit_name: str) -> str | None:
+    async def _get_unit_proxy(self, unit_name: str) -> ProxyObject | None:
         if not self._available or not self._manager:
             return None
-        if unit_name in self._unit_paths:
-            return self._unit_paths[unit_name]
+        if unit_name in self._unit_proxies:
+            return self._unit_proxies[unit_name]
         try:
             path = await self._manager.call_load_unit(unit_name)
-            self._unit_paths[unit_name] = path
-            return path
+            introspection = await self._bus.introspect("org.freedesktop.systemd1", path)
         except Exception as e:
             logger.warning("Could not load unit %s: %s", unit_name, e)
             return None
+        proxy = self._bus.get_proxy_object("org.freedesktop.systemd1", path, introspection)
+        self._unit_proxies[unit_name] = proxy
+        return proxy
 
     async def get_unit_status(self, unit_name: str) -> SystemdUnitStatus:
         if not self._available or not self._bus:
@@ -77,8 +85,8 @@ class SystemdMonitor:
             )
 
         try:
-            unit_path = await self.get_unit_path(unit_name)
-            if not unit_path:
+            proxy = await self._get_unit_proxy(unit_name)
+            if not proxy:
                 return SystemdUnitStatus(
                     unit=unit_name,
                     active_state="unknown",
@@ -86,12 +94,6 @@ class SystemdMonitor:
                     load_state="not-found",
                 )
 
-            introspection = await self._bus.introspect(
-                "org.freedesktop.systemd1", unit_path
-            )
-            proxy = self._bus.get_proxy_object(
-                "org.freedesktop.systemd1", unit_path, introspection
-            )
             unit_iface = proxy.get_interface("org.freedesktop.systemd1.Unit")
             service_iface = proxy.get_interface("org.freedesktop.systemd1.Service")
 
@@ -133,35 +135,21 @@ class SystemdMonitor:
                 load_state="error",
             )
 
-    async def start_unit(self, unit_name: str) -> bool:
+    async def control_unit(self, unit_name: str, action: UnitAction) -> None:
+        """Queue a start, stop or restart job. Raises ServiceActionError when refused."""
         if not self._available or not self._manager:
-            return False
+            raise ServiceActionError("Not connected to systemd")
+        call = {
+            "start": self._manager.call_start_unit,
+            "stop": self._manager.call_stop_unit,
+            "restart": self._manager.call_restart_unit,
+        }[action]
         try:
-            await self._manager.call_start_unit(unit_name, "replace")
-            return True
+            # Lets polkit ask for a password on the desktop instead of refusing outright.
+            await call(unit_name, "replace", flags=MessageFlag.ALLOW_INTERACTIVE_AUTHORIZATION)
         except Exception as e:
-            logger.error("Failed to start %s: %s", unit_name, e)
-            return False
-
-    async def stop_unit(self, unit_name: str) -> bool:
-        if not self._available or not self._manager:
-            return False
-        try:
-            await self._manager.call_stop_unit(unit_name, "replace")
-            return True
-        except Exception as e:
-            logger.error("Failed to stop %s: %s", unit_name, e)
-            return False
-
-    async def restart_unit(self, unit_name: str) -> bool:
-        if not self._available or not self._manager:
-            return False
-        try:
-            await self._manager.call_restart_unit(unit_name, "replace")
-            return True
-        except Exception as e:
-            logger.error("Failed to restart %s: %s", unit_name, e)
-            return False
+            logger.error("Failed to %s %s: %s", action, unit_name, e)
+            raise ServiceActionError(str(e) or f"Could not {action} {unit_name}") from e
 
     async def subscribe_unit_changes(self, unit_names: list[str]) -> None:
         """Subscribe to PropertiesChanged signals for the given units."""
@@ -174,30 +162,29 @@ class SystemdMonitor:
             return
 
         for unit_name in unit_names:
-            unit_path = await self.get_unit_path(unit_name)
-            if not unit_path:
-                continue
             try:
-                introspection = await self._bus.introspect(
-                    "org.freedesktop.systemd1", unit_path
+                proxy = await self._get_unit_proxy(unit_name)
+                if not proxy:
+                    continue
+                props_iface = proxy.get_interface("org.freedesktop.DBus.Properties")
+                status = await self.get_unit_status(unit_name)
+                props_iface.on_properties_changed(
+                    self._make_change_handler(unit_name, status.active_state, status.sub_state)
                 )
-                proxy = self._bus.get_proxy_object(
-                    "org.freedesktop.systemd1", unit_path, introspection
-                )
-                props_iface = proxy.get_interface(
-                    "org.freedesktop.DBus.Properties"
-                )
-
-                def _make_handler(name: str):
-                    def handler(iface_name, changed, invalidated):
-                        if "ActiveState" in changed or "SubState" in changed:
-                            active = changed.get("ActiveState", {}).get("value", "unknown")
-                            sub = changed.get("SubState", {}).get("value", "unknown")
-                            for cb in self._callbacks:
-                                cb(name, active, sub)
-                    return handler
-
-                props_iface.on_properties_changed(_make_handler(unit_name))
                 logger.info("Subscribed to changes for %s", unit_name)
             except Exception as e:
                 logger.warning("Could not subscribe to %s: %s", unit_name, e)
+
+    def _make_change_handler(self, unit_name: str, active: str, sub: str):
+        """Report state changes, filling in whichever half a signal leaves out."""
+        state = {"ActiveState": active, "SubState": sub}
+
+        def handler(_interface: str, changed: dict[str, Variant], _invalidated: list[str]) -> None:
+            new = {key: changed[key].value for key in state if key in changed}
+            if not new or new.items() <= state.items():
+                return
+            state.update(new)
+            for callback in self._callbacks:
+                callback(unit_name, state["ActiveState"], state["SubState"])
+
+        return handler

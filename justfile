@@ -37,18 +37,23 @@ lint-backend:
 
 # Lint frontend
 lint-frontend:
-    cd {{frontend_dir}} && npx tsc --noEmit
+    cd {{frontend_dir}} && pnpm exec tsc -b && pnpm lint
 
 # Lint all
 lint: lint-backend lint-frontend
 
-# Deploy: build + install systemd service
-deploy: build
-    sudo cp deploy/gruvboard.service /etc/systemd/system/
-    sudo systemctl daemon-reload
-    sudo systemctl enable gruvboard
-    sudo systemctl restart gruvboard
+# Build and install the desktop app and its user service
+install-app: build
+    ./desktop/install.sh install
+
+# Remove the desktop app and its service; keeps config and data
+uninstall-app:
+    ./desktop/install.sh uninstall
 
 # Check service status
 status:
-    systemctl status gruvboard
+    systemctl --user status gruvboard
+
+# Follow the service log
+logs:
+    journalctl --user -u gruvboard -f
