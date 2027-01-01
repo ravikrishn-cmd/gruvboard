@@ -56,6 +56,7 @@ class AppStatus(BaseModel):
     category: str
     tags: list[str]
     widget: str
+    docker_containers: list[str]
     health: HealthStatus
     systemd: SystemdUnitStatus | None = None
 
@@ -104,6 +105,7 @@ class SSEHealthUpdate(BaseModel):
     status: str
     response_time_ms: int | None = None
     previous_status: str | None = None
+    error_message: str | None = None
 
 
 class SSEMetricsUpdate(BaseModel):

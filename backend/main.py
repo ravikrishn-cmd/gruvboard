@@ -17,7 +17,7 @@ from backend.routers.apps import create_apps_router
 from backend.routers.events import create_events_router
 from backend.routers.services import create_services_router
 from backend.routers.system import router as system_router
-from backend.services.health_checker import check_app_health
+from backend.services.health_checker import check_app_health, get_container_states
 from backend.services.metrics_collector import collect_system_metrics
 from backend.services.systemd_monitor import SystemdMonitor
 from backend.utils.sse import EventBus
@@ -71,10 +71,14 @@ async def lifespan(app: FastAPI):
 
     # Background tasks
     async def health_check_loop():
+        monitor_docker = any(app.docker_containers for app in config.apps)
         while True:
+            states = await get_container_states() if monitor_docker else None
             for app_config in config.apps:
                 try:
-                    result = await check_app_health(app_config, http_client, insecure_client)
+                    result = await check_app_health(
+                        app_config, http_client, insecure_client, states
+                    )
                     previous = health_cache.get(app_config.id)
                     health_cache[app_config.id] = result
 
@@ -86,14 +90,18 @@ async def lifespan(app: FastAPI):
                         error_message=result.error_message,
                     )
 
-                    if previous and previous.status != result.status:
+                    if not previous or (previous.status, previous.error_message) != (
+                        result.status,
+                        result.error_message,
+                    ):
                         await event_bus.publish(
                             "health_update",
                             SSEHealthUpdate(
                                 app_id=result.app_id,
                                 status=result.status,
                                 response_time_ms=result.response_time_ms,
-                                previous_status=previous.status,
+                                previous_status=previous.status if previous else None,
+                                error_message=result.error_message,
                             ),
                         )
                 except Exception as e:
@@ -149,7 +157,7 @@ async def lifespan(app: FastAPI):
         )
 
     systemd.on_state_change(on_state_change)
-    unit_names = [app.systemd_unit for app in config.apps]
+    unit_names = [app.systemd_unit for app in config.apps if app.systemd_unit]
     await systemd.subscribe_unit_changes(unit_names)
 
     tasks = [

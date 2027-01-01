@@ -29,6 +29,7 @@ export function useApps() {
                 ...app.health,
                 status: data.status as AppStatus["health"]["status"],
                 response_time_ms: data.response_time_ms,
+                error_message: data.error_message,
               },
             }
           : app

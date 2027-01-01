@@ -19,19 +19,19 @@ const borderColors = {
   unknown: "border-l-grv-fg3",
 };
 
-function getIcon(iconName: string) {
-  const icons = LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>;
+const icons = LucideIcons as unknown as Record<string, React.ComponentType<{ className?: string }>>;
+
+function iconKey(iconName: string) {
   // Convert kebab-case to PascalCase
-  const pascalName = iconName
+  return iconName
     .split("-")
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .join("");
-  return icons[pascalName] || LucideIcons.Box;
 }
 
 export function AppCard({ app, onClick }: AppCardProps) {
-  const Icon = getIcon(app.icon);
-  const systemdState = app.systemd?.active_state ?? "unknown";
+  const Icon = icons[iconKey(app.icon)] ?? LucideIcons.Box;
+  const systemdState = app.systemd?.active_state;
 
   return (
     <Card
@@ -73,12 +73,14 @@ export function AppCard({ app, onClick }: AppCardProps) {
         </Button>
       </div>
       <div className="mt-3 flex items-center justify-between text-xs text-grv-fg2">
-        <span className="font-mono">{formatMs(app.health.response_time_ms)}</span>
+        <span className="font-mono">
+          {app.health.response_time_ms != null && formatMs(app.health.response_time_ms)}
+        </span>
         <span className={cn(
           "font-mono",
           systemdState === "active" ? "text-grv-green" : systemdState === "failed" ? "text-grv-red" : "text-grv-fg3"
         )}>
-          {systemdState}
+          {systemdState ?? (app.docker_containers.length ? "Docker" : "HTTP")}
         </span>
       </div>
     </Card>

@@ -25,6 +25,7 @@ class AppConfig(BaseModel):
     expected_status: int = 200
     verify_ssl: bool = True
     systemd_unit: str = ""  # empty = not a systemd service (e.g. Docker)
+    docker_containers: list[str] = Field(default_factory=list)
     widget: str = "generic"
     tags: list[str] = Field(default_factory=list)
     category: str = "Uncategorized"

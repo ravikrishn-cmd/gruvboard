@@ -9,11 +9,10 @@ metrics_history_days = 30
 id = "ollama"
 name = "Ollama"
 icon = "brain"
-url = "http://localhost:11434"
+url = "https://ollama.home"
+health_url = "http://127.0.0.1:11434"
 health_endpoint = "/api/version"
-health_method = "GET"
-expected_status = 200
-systemd_unit = "ollama.service"
+docker_containers = ["ollama"]
 widget = "ollama"
 tags = ["ai", "llm"]
 category = "AI & ML"
@@ -23,50 +22,118 @@ id = "open-webui"
 name = "Open WebUI"
 icon = "message-square"
 url = "https://openwebui.home"
-health_url = "http://localhost:8080"
-health_endpoint = "/"
-health_method = "GET"
-expected_status = 200
+health_url = "http://127.0.0.1:8080"
+health_endpoint = "/health/db"
 systemd_unit = "open-webui.service"
-widget = "generic"
 tags = ["ai", "chat"]
 category = "AI & ML"
 
 [[apps]]
-id = "milvus"
-name = "Milvus"
-icon = "database"
-url = "https://milvus.home"
-health_url = "http://localhost:9091"
-health_endpoint = "/healthz"
-health_method = "GET"
-expected_status = 200
-tags = ["vector-db", "ai"]
+id = "ollama-dashboard"
+name = "Ollama Dashboard"
+icon = "chart-line"
+url = "https://ollama-dashboard.home"
+health_url = "http://127.0.0.1:8088"
+docker_containers = ["ollama-dashboard"]
+tags = ["ai", "monitoring"]
 category = "AI & ML"
 
 [[apps]]
-id = "portainer"
-name = "Portainer"
-icon = "container"
-url = "https://portainer.home"
-health_url = "https://localhost:9443"
-health_endpoint = "/api/status"
-health_method = "GET"
-expected_status = 200
-verify_ssl = false
-tags = ["docker", "management"]
-category = "Infrastructure"
+id = "comfyui"
+name = "ComfyUI"
+icon = "images"
+url = "https://comfyui.home"
+health_url = "http://127.0.0.1:8188"
+health_endpoint = "/system_stats"
+docker_containers = ["comfyui"]
+tags = ["ai", "images"]
+category = "AI & ML"
+
+[[apps]]
+id = "docling"
+name = "Docling"
+icon = "file-text"
+url = "https://docling.home/ui/"
+health_url = "http://127.0.0.1:5001"
+health_endpoint = "/health"
+docker_containers = ["docling"]
+tags = ["ai", "documents"]
+category = "AI & ML"
+
+[[apps]]
+id = "hindsight"
+name = "Hindsight"
+icon = "history"
+url = "https://hindsight.home/dashboard"
+health_url = "http://127.0.0.1:8888"
+health_endpoint = "/health"
+docker_containers = ["hindsight-app"]
+tags = ["ai", "memory"]
+category = "AI & ML"
+
+[[apps]]
+id = "mcpo"
+name = "MCPO"
+icon = "plug"
+url = "https://mcpo.home/docs"
+health_url = "http://127.0.0.1:8777"
+health_endpoint = "/docs"
+systemd_unit = "mcpo.service"
+tags = ["mcp", "tools"]
+category = "AI & ML"
+
+[[apps]]
+id = "milvus"
+name = "Milvus (Attu)"
+icon = "database"
+url = "https://milvus.home"
+health_url = "http://127.0.0.1:9091"
+health_endpoint = "/healthz"
+docker_containers = ["milvus-standalone", "milvus-etcd", "attu"]
+tags = ["vector-db", "ai"]
+category = "Data"
 
 [[apps]]
 id = "minio"
 name = "MinIO"
 icon = "hard-drive"
 url = "https://minio.home"
-health_url = "http://localhost:9000"
+health_url = "http://127.0.0.1:9000"
 health_endpoint = "/minio/health/live"
-health_method = "GET"
-expected_status = 200
+docker_containers = ["milvus-minio"]
 tags = ["storage", "s3"]
+category = "Data"
+
+[[apps]]
+id = "neo4j"
+name = "Neo4j"
+icon = "network"
+url = "http://127.0.0.1:7474/browser/"
+health_url = "http://127.0.0.1:7474"
+docker_containers = ["neo4j"]
+tags = ["graph", "database"]
+category = "Data"
+
+[[apps]]
+id = "ai-postgres"
+name = "PostgreSQL"
+icon = "database"
+url = "https://portainer.home"
+health_method = "DOCKER"
+docker_containers = ["ai-postgres"]
+tags = ["database", "pgvector"]
+category = "Data"
+
+[[apps]]
+id = "portainer"
+name = "Portainer"
+icon = "container"
+url = "https://portainer.home"
+health_url = "https://127.0.0.1:9443"
+health_endpoint = "/api/status"
+verify_ssl = false
+docker_containers = ["portainer"]
+tags = ["docker", "management"]
 category = "Infrastructure"
 
 [[apps]]
@@ -74,11 +141,9 @@ id = "caddy-manager"
 name = "Caddy Manager"
 icon = "settings"
 url = "https://caddymanager.home"
-health_endpoint = "/"
-health_method = "GET"
-expected_status = 200
-verify_ssl = false
-widget = "generic"
+health_url = "http://127.0.0.1:8890"
+health_endpoint = "/api/v1/health"
+docker_containers = ["caddymanager-frontend", "caddymanager-backend"]
 tags = ["proxy", "management"]
 category = "Infrastructure"
 
@@ -86,11 +151,74 @@ category = "Infrastructure"
 id = "caddy"
 name = "Caddy"
 icon = "shield"
-url = "http://localhost:80"
-health_endpoint = "/"
-health_method = "GET"
+url = "https://caddymanager.home"
+health_url = "http://127.0.0.1:80"
 expected_status = 308
 systemd_unit = "caddy.service"
-widget = "generic"
 tags = ["proxy", "web"]
 category = "Infrastructure"
+
+[[apps]]
+id = "beszel"
+name = "Beszel"
+icon = "activity"
+url = "https://beszel.home"
+health_url = "http://127.0.0.1:8093"
+health_endpoint = "/api/health"
+docker_containers = ["beszel", "beszel-agent"]
+tags = ["metrics", "monitoring"]
+category = "Infrastructure"
+
+[[apps]]
+id = "homarr"
+name = "Homarr"
+icon = "layout-dashboard"
+url = "https://homarr.home"
+health_url = "http://127.0.0.1:7575"
+health_endpoint = "/api/health/live"
+docker_containers = ["homarr"]
+tags = ["dashboard"]
+category = "Infrastructure"
+
+[[apps]]
+id = "perplexica"
+name = "Perplexica"
+icon = "text-search"
+url = "https://perplexica.home"
+health_url = "http://127.0.0.1:3001"
+docker_containers = ["perplexica"]
+tags = ["vane", "ai", "search"]
+category = "Tools"
+
+[[apps]]
+id = "searxng"
+name = "SearXNG"
+icon = "search"
+url = "https://searxng.home"
+health_url = "http://127.0.0.1:8090"
+health_endpoint = "/healthz"
+docker_containers = ["searxng", "searxng-valkey"]
+tags = ["search"]
+category = "Tools"
+
+[[apps]]
+id = "changedetection"
+name = "ChangeDetection"
+icon = "scan-eye"
+url = "https://changedetection.home"
+health_url = "http://127.0.0.1:8094"
+health_endpoint = "/login"
+docker_containers = ["changedetection", "changedetection-sockpuppet"]
+tags = ["web", "monitoring"]
+category = "Tools"
+
+[[apps]]
+id = "stirling-pdf"
+name = "Stirling PDF"
+icon = "files"
+url = "https://stirling-pdf.home"
+health_url = "http://127.0.0.1:8092"
+health_endpoint = "/api/v1/info/status"
+docker_containers = ["stirling-pdf"]
+tags = ["pdf", "documents"]
+category = "Tools"

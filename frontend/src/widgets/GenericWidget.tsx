@@ -6,7 +6,7 @@ export function GenericWidget({ status, history }: WidgetProps) {
   const responseTimes = history
     .slice(0, 30)
     .reverse()
-    .map((r) => r.response_time_ms ?? 0);
+    .flatMap((r) => r.response_time_ms == null ? [] : [r.response_time_ms]);
 
   return (
     <div>
@@ -17,22 +17,26 @@ export function GenericWidget({ status, history }: WidgetProps) {
             <span className="text-grv-fg3 text-xs">Status</span>
             <p className="text-grv-fg font-mono">{status.health.status}</p>
           </div>
-          <div>
-            <span className="text-grv-fg3 text-xs">Response</span>
-            <p className="text-grv-fg font-mono">{formatMs(status.health.response_time_ms)}</p>
-          </div>
+          {status.health.response_time_ms != null && (
+            <div>
+              <span className="text-grv-fg3 text-xs">Response</span>
+              <p className="text-grv-fg font-mono">{formatMs(status.health.response_time_ms)}</p>
+            </div>
+          )}
           {status.systemd?.memory_bytes != null && (
             <div>
               <span className="text-grv-fg3 text-xs">Memory</span>
               <p className="text-grv-fg font-mono">{formatBytes(status.systemd.memory_bytes)}</p>
             </div>
           )}
-          <div>
-            <span className="text-grv-fg3 text-xs">systemd</span>
-            <p className="text-grv-fg font-mono">
-              {status.systemd?.active_state ?? "unknown"} ({status.systemd?.sub_state ?? "?"})
-            </p>
-          </div>
+          {status.systemd && (
+            <div>
+              <span className="text-grv-fg3 text-xs">systemd</span>
+              <p className="text-grv-fg font-mono">
+                {status.systemd.active_state} ({status.systemd.sub_state})
+              </p>
+            </div>
+          )}
         </div>
         {responseTimes.length > 2 && (
           <div>

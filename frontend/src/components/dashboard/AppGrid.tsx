@@ -23,6 +23,7 @@ export function AppGrid({
       return (
         app.name.toLowerCase().includes(q) ||
         app.tags.some((t) => t.toLowerCase().includes(q)) ||
+        app.docker_containers.some((name) => name.toLowerCase().includes(q)) ||
         app.app_id.toLowerCase().includes(q)
       );
     }

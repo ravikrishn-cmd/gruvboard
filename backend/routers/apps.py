@@ -67,6 +67,7 @@ def create_apps_router(
                     category=app.category,
                     tags=app.tags,
                     widget=app.widget,
+                    docker_containers=app.docker_containers,
                     health=health,
                     systemd=systemd_status,
                 )
@@ -95,6 +96,7 @@ def create_apps_router(
             category=app.category,
             tags=app.tags,
             widget=app.widget,
+            docker_containers=app.docker_containers,
             health=health,
             systemd=systemd_status,
         )
@@ -127,7 +129,7 @@ def create_apps_router(
         if app.widget == "ollama":
             from backend.services.app_apis.ollama import get_ollama_metrics
 
-            return await get_ollama_metrics(app.url, http_client)
+            return await get_ollama_metrics(app.effective_health_url, http_client)
         elif app.widget == "caddy":
             from backend.services.app_apis.caddy import get_caddy_metrics
 

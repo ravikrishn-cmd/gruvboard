@@ -3,6 +3,7 @@ export interface SSEHealthUpdate {
   status: string;
   response_time_ms: number | null;
   previous_status: string | null;
+  error_message: string | null;
 }
 
 export interface SSEMetricsUpdate {

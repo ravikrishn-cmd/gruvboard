@@ -36,6 +36,7 @@ export interface SystemdUnitStatus {
 
 export interface AppStatus {
   app_id: string;
+  docker_containers: string[];
   name: string;
   icon: string;
   url: string;

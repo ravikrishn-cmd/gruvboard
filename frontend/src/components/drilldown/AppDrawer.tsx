@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { X, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -16,6 +16,19 @@ interface AppDrawerProps {
   app: AppStatus | null;
   appConfig: AppConfig | null;
   onClose: () => void;
+}
+
+function Uptime({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span className="text-sm text-grv-fg2 font-mono">
+      Uptime: {formatUptime(now / 1000 - since / 1_000_000)}
+    </span>
+  );
 }
 
 export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
@@ -36,11 +49,6 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
   const subState = app.systemd?.sub_state ?? "unknown";
   const memoryBytes = app.systemd?.memory_bytes;
   const activeEnterTs = app.systemd?.active_enter_timestamp;
-
-  const uptimeStr =
-    activeEnterTs && activeEnterTs > 0
-      ? formatUptime(Date.now() / 1000 - activeEnterTs / 1_000_000)
-      : "N/A";
 
   async function handleServiceAction(action: "start" | "stop" | "restart") {
     const method = action === "start" ? "startService" : action === "stop" ? "stopService" : "restartService";
@@ -73,36 +81,51 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
             {/* Status row */}
             <div className="flex items-center justify-between">
               <StatusBadge status={app.health.status} />
-              <span className="text-sm text-grv-fg2 font-mono">
-                Uptime: {uptimeStr}
-              </span>
+              {activeEnterTs != null && activeEnterTs > 0 && <Uptime since={activeEnterTs} />}
             </div>
 
-            {/* Systemd info */}
+            {/* Service details */}
             <div className="bg-grv-bg rounded-md p-3 space-y-1 text-sm font-mono">
-              <div className="flex justify-between">
-                <span className="text-grv-fg2">systemd:</span>
-                <span className={cn(
-                  activeState === "active" ? "text-grv-green" : activeState === "failed" ? "text-grv-red" : "text-grv-fg3"
-                )}>
-                  {activeState} ({subState})
-                </span>
-              </div>
+              {app.health.error_message && (
+                <p className="text-grv-yellow break-words">{app.health.error_message}</p>
+              )}
+              {app.docker_containers.length > 0 && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-grv-fg2">Docker</span>
+                  <div className="text-right text-grv-fg1">
+                    {app.docker_containers.map((name) => <div key={name}>{name}</div>)}
+                  </div>
+                </div>
+              )}
+              {app.systemd && (
+                <div className="flex justify-between">
+                  <span className="text-grv-fg2">systemd:</span>
+                  <span className={cn(
+                    activeState === "active" ? "text-grv-green" : activeState === "failed" ? "text-grv-red" : "text-grv-fg3"
+                  )}>
+                    {activeState} ({subState})
+                  </span>
+                </div>
+              )}
               {memoryBytes != null && (
                 <div className="flex justify-between">
                   <span className="text-grv-fg2">Memory:</span>
                   <span className="text-grv-fg1">{formatBytes(memoryBytes)}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-grv-fg2">Response:</span>
-                <span className="text-grv-fg1">{formatMs(app.health.response_time_ms)}</span>
-              </div>
+              {app.health.response_time_ms != null && (
+                <div className="flex justify-between">
+                  <span className="text-grv-fg2">Response:</span>
+                  <span className="text-grv-fg1">{formatMs(app.health.response_time_ms)}</span>
+                </div>
+              )}
             </div>
 
             {/* Controls */}
             <div className="flex items-center gap-2">
-              <ServiceControls onAction={handleServiceAction} activeState={activeState} />
+              {appConfig.systemd_unit && (
+                <ServiceControls onAction={handleServiceAction} activeState={activeState} />
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -114,13 +137,12 @@ export function AppDrawer({ app, appConfig, onClose }: AppDrawerProps) {
               </Button>
             </div>
 
-            <Separator className="bg-grv-bg2" />
-
-            {/* Response Time Chart */}
-            <div>
-              <h3 className="text-sm font-medium text-grv-fg2 mb-2">Response Time (Recent)</h3>
-              <HealthChart history={history} />
-            </div>
+            {history.some((record) => record.response_time_ms != null) && (
+              <div>
+                <h3 className="text-sm font-medium text-grv-fg2 mb-2">Response Time (Recent)</h3>
+                <HealthChart history={history} />
+              </div>
+            )}
 
             <Separator className="bg-grv-bg2" />
 
